@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: atipera
+github:
+  token: ${env.GITHUB_TOKEN}
+  base-url: https://api.github.com
