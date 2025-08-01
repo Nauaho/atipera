@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class GitHubService {
@@ -26,7 +27,7 @@ public class GitHubService {
     }
 
     public List<RepoInfoDto> getUsersRepositories(String userName) {
-        return githubApiClient
+        var requests = githubApiClient
                 .get()
                 .uri("users/" + userName + "/repos" + "?type=all")
                 .retrieve()
@@ -34,20 +35,28 @@ public class GitHubService {
                 })
                 .stream()
                 .filter(r -> !r.isFork())
-                .map(r ->
-                        new RepoInfoDto(
-                                r.name(),
-                                r.ownerLogin(),
-                                githubApiClient
-                                        .get()
-                                        .uri(r.branchesUrl())
-                                        .retrieve()
-                                        .body(new ParameterizedTypeReference<List<BranchInfoGitHubDto>>() {
-                                        })
-                                        .stream()
-                                        .map(b -> new BranchInfoDto(b.name(), b.lastCommitSha()))
-                                        .toList())
+                .map(r -> CompletableFuture.supplyAsync(
+                            () -> new RepoInfoDto(
+                                    r.name(),
+                                    r.ownerLogin(),
+                                    getReposBranchesList(r.branchesUrl())
+                            )
+                        )
                 )
+                .toList();
+        CompletableFuture.allOf(requests.toArray(CompletableFuture[]::new)).join();
+        return requests.stream().map(CompletableFuture::join).toList();
+    }
+
+    public List<BranchInfoDto> getReposBranchesList(String branchesUrl){
+        return githubApiClient
+                .get()
+                .uri(branchesUrl)
+                .retrieve()
+                .body(new ParameterizedTypeReference<List<BranchInfoGitHubDto>>() {
+                })
+                .stream()
+                .map(b -> new BranchInfoDto(b.name(), b.lastCommitSha()))
                 .toList();
     }
 
